@@ -280,7 +280,9 @@ less agent-integrity/install-root.sh          # read it: it is short
 4. Optional: add `hooks/session-status.sh` as a SessionStart hook (it only reads the last root result)
    and `hooks/block-remote-exec.py` as a PreToolUse hook on Bash.
 
-The installer takes `--store`, `--interval`, `--project`, `--no-service` and `--uninstall`.
+The installer takes `--pubkey`, `--user-home`, `--store`, `--project` (repeatable), `--watch-path` (repeatable),
+`--notify-arg` (repeatable), `--enforce-loops`, `--interval`, `--service-dir`, `--no-service`, `--uninstall` and
+`-h`/`--help`. Each run rewrites `config.json` from its flags, so pass them all again when you re-run it.
 
 ## Everyday use
 
