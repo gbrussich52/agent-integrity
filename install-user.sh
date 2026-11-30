@@ -72,8 +72,13 @@ cp "$HERE/agent_integrity.py" "$USER_DIR/agent_integrity.py"
 chmod 755 "$USER_DIR/agent_integrity.py"
 
 CMD_PY="$USER_DIR/agent_integrity.py"
-WATCH_ARGS="watch --tier all --user-dir $USER_DIR $EXPLAIN"
-[ -z "$STORE_ARG" ] || WATCH_ARGS="$WATCH_ARGS --store $STORE_ARG"
+# One positional parameter per argument so paths with spaces ("/Library/Application Support/...") stay intact.
+set -- watch --tier all --user-dir "$USER_DIR"
+[ -z "$EXPLAIN" ] || set -- "$@" "$EXPLAIN"
+[ -z "$STORE_ARG" ] || set -- "$@" --store "$STORE_ARG"
+
+xml_esc() { printf '%s' "$1" | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g'; }
+sd_quote() { printf '"%s"' "$(printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/%/%%/g')"; }
 
 mkdir -p "$SERVICE_DIR"
 if [ "$(uname -s)" = "Darwin" ]; then
@@ -82,16 +87,16 @@ if [ "$(uname -s)" = "Darwin" ]; then
     echo '<?xml version="1.0" encoding="UTF-8"?>'
     echo '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">'
     echo '<plist version="1.0"><dict>'
-    echo "<key>Label</key><string>$LABEL</string>"
+    echo "<key>Label</key><string>$(xml_esc "$LABEL")</string>"
     echo '<key>ProgramArguments</key><array>'
     echo '<string>/usr/bin/python3</string>'
-    echo "<string>$CMD_PY</string>"
-    for a in $WATCH_ARGS; do echo "<string>$a</string>"; done
+    echo "<string>$(xml_esc "$CMD_PY")</string>"
+    for a in "$@"; do echo "<string>$(xml_esc "$a")</string>"; done
     echo '</array>'
     echo "<key>StartInterval</key><integer>$INTERVAL</integer>"
     echo '<key>RunAtLoad</key><true/>'
-    echo "<key>StandardOutPath</key><string>$USER_DIR/last-watch.log</string>"
-    echo "<key>StandardErrorPath</key><string>$USER_DIR/last-watch.log</string>"
+    echo "<key>StandardOutPath</key><string>$(xml_esc "$USER_DIR/last-watch.log")</string>"
+    echo "<key>StandardErrorPath</key><string>$(xml_esc "$USER_DIR/last-watch.log")</string>"
     echo '</dict></plist>'
   } > "$PLIST"
   chmod 644 "$PLIST"
@@ -100,13 +105,15 @@ if [ "$(uname -s)" = "Darwin" ]; then
     launchctl bootstrap "gui/$(id -u)" "$PLIST"
   fi
 else
+  EXEC_LINE="/usr/bin/python3 $(sd_quote "$CMD_PY")"
+  for a in "$@"; do EXEC_LINE="$EXEC_LINE $(sd_quote "$a")"; done
   cat > "$SERVICE_DIR/agent-integrity-watch.service" <<UNIT
 [Unit]
 Description=agent-integrity watch
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/python3 $CMD_PY $WATCH_ARGS
+ExecStart=$EXEC_LINE
 UNIT
   cat > "$SERVICE_DIR/agent-integrity-watch.timer" <<UNIT
 [Unit]

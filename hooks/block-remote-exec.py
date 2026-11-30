@@ -73,8 +73,11 @@ PATTERNS = [
      "inline interpreter fetching and running remote code"),
     # curl -o /tmp/x URL && sh /tmp/x  — download-then-run in one breath means nothing read it.
     # Written out rather than reusing FETCH: the -o flag can sit before or after the URL.
+    # Also catches path-qualified shells (/bin/bash, env bash), source / `.`, osascript, and open.
     (re.compile(r"(?:curl\b(?=[^\n]*(?:-[oO]\b|--output\b|>))|wget\b)(?=[^\n]*https?://)"
-                r"[^\n]*?(?:&&|;|\|\|)\s*(?:sudo\s+)?(?:sh|bash|zsh|python3?|node|perl|ruby|\./|chmod\s+\+x)\b", re.I),
+                r"[^\n]*?(?:&&|;|\|\|)\s*(?:sudo\s+)?"
+                r"(?:(?:/\S*/)?(?:env\s+)?(?:sh|bash|zsh|ksh|dash|fish|python3?|node|deno|bun|perl|ruby|php|osascript)\b"
+                r"|source\b|\.\s|\./|chmod\s+\+x\b|open\b)", re.I),
      "download-and-run chained in one command (nothing read it)"),
 ]
 

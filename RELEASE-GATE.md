@@ -67,6 +67,17 @@ it, and a `.trash` folder elsewhere is watched; vendor-sync drift stays at revie
 signature hit there is a threat with a red alert; `watch_paths` files are hashed, scanned and raising on
 drift; `baseline` reads config `projects`.
 
+## Posture audit, multi-agent surfaces, evidence, and demo (0.5.0)
+`tests/test_v050.py` (10 tests): Cursor/VS Code `extensions.json` version bumps classify as `raising`;
+`~/.ssh/authorized_keys` tampering classifies as `raising`; Claude Desktop, Windsurf, Gemini CLI,
+VS Code/Copilot, OpenCode, Cline, Roo, and shared `.agents/skills` surfaces are baselined; hardened
+signatures catch Unicode Tag ASCII smuggling (`U+E0000`-`U+E007F`), `launchctl bootstrap`, reverse
+SSH tunnels, and `.kube`/`.npmrc` reads; `audit` detects unpinned `npx`/`uvx` MCP servers, plaintext
+credentials (without echoing the secret value), and risky settings with valid SARIF 2.1.0 output;
+`evidence` exports `agent-integrity/evidence/v1` JSON; `demo` runs isolated and catches all 4 simulated
+attacks; `hooks/block-remote-exec.py` blocks download-and-run bypasses (`/bin/bash`, `source`, `. `,
+`osascript`, `open`, `env bash`); `install-user.sh` keeps spaces in `--store` and `--user-dir` intact.
+
 ## What the human must do once (the agent never does these)
 With autopilot the human steps shrink to the one-time key, `install-root.sh` and `install-user.sh`;
 after that only risk-raising changes ask for a signature.

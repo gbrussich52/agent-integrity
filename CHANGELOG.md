@@ -1,5 +1,43 @@
 # Changelog
 
+## 0.5.0 (unreleased)
+
+### What changed
+- **Zero-setup posture audit (`audit`).** Read-only, no sudo, no baseline required. Inventories every
+  detected AI agent, MCP server, and IDE extension on disk and flags unpinned dynamic MCP packages
+  (`npx`/`uvx`/`bunx`/`pnpm dlx` rug-pull risk), plaintext credentials in agent configs (field path
+  only, never the value), wildcard shell permissions, disabled sandboxes, proxy/base-URL overrides,
+  and suspicious signatures. Outputs `text`, `json`, or `sarif` (SARIF 2.1.0) for CI code scanning.
+- **Compliance and fleet attestation (`evidence`).** Exports `agent-integrity/evidence/v1` JSON
+  (zero secrets, zero file contents, hashed hostname by default) summarizing protection mode,
+  heartbeat freshness, signed manifest metadata, audit trail hash-chain verification, loop approval
+  counts, and posture findings for SOC 2 and MDM fleet ingestion.
+- **Isolated live attack simulation (`demo`).** Runs a 4-stage attack simulation in a temporary
+  directory (poisoned `SKILL.md` with Unicode Tag smuggling and `curl|bash`, `settings.json` wildcard
+  and proxy override, Cursor `extensions.json` silent version bump, and `~/.ssh/authorized_keys`
+  tampering) without touching `$HOME`.
+- **Full 2026 multi-agent, IDE extension, and SSH persistence coverage.** Added Claude Desktop
+  (`claude_desktop_config.json`), Cursor `extensions.json` and `~/.cursor/rules`, VS Code/Copilot
+  (`extensions.json`, `.vscode/mcp.json`, `copilot-instructions.md`, `.github/instructions`),
+  Windsurf (`mcp_config.json`, `.windsurfrules`, `.windsurf/rules`), Gemini CLI (`GEMINI.md`,
+  `.gemini/settings.json`), OpenCode (`opencode.json`), Cline (`.clinerules`), Roo (`.roo/rules`,
+  `.roo/mcp.json`), shared `.agents/skills`, and `~/.ssh/authorized_keys`. Added structural semantic
+  diffing for IDE `extensions.json` (version bumps and new extensions classify as `raising`) and
+  classified any `~/.ssh/authorized_keys` drift as `raising`.
+- **Hardened signatures and hooks.** Added Unicode Tag ASCII smuggling (`U+E0000`-`U+E007F`) to
+  `hidden-unicode`, `launchctl bootstrap` / `authorized_keys` / `.git/hooks/` / `systemd/user` to
+  `persistence`, reverse SSH tunnels (`ssh ... -R`) / `interact.sh` / `oast.*` / Discord webhooks to
+  `exfil`, and `.npmrc` / `.pypirc` / `.netrc` / `.kube/config` / `gh/hosts.yml` to `credential-read`.
+  Closed `hooks/block-remote-exec.py` download-and-run bypasses (`/bin/bash`, `env bash`, `source`,
+  `. `, `osascript`, `open`).
+- **Fixed `install-user.sh` space-splitting and XML escaping**, matching `install-root.sh` so store
+  paths containing spaces (`/Library/Application Support/...`) stay one argument.
+- **Fixed permission resilience and SARIF metadata.** Unreadable/TCC-restricted directories in
+  `surface_files()` no longer crash the whole run; replaced the `github.com/OWNER/` placeholder in
+  SARIF output with the live project URI.
+- **Tests:** `tests/test_v050.py` (10 tests covering all new surfaces, signatures, `audit`,
+  `evidence`, `demo`, remote-exec bypasses, and `install-user.sh` space preservation).
+
 ## 0.4.3 (unreleased)
 
 ### What changed

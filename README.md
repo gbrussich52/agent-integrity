@@ -1,33 +1,56 @@
 # agent-integrity
 
-Tamper-evident monitoring for the files that steer your AI coding agents: skills, agents, hooks,
-settings, MCP servers, plugins, and rules files for Claude Code, Codex and Cursor. Python 3
-standard library only. macOS first, Linux paths where they come free.
+Tamper-evident monitoring and posture auditing for the files that steer your AI coding agents: skills,
+agents, hooks, settings, MCP servers, IDE extensions, plugins, rules files, and SSH `authorized_keys`
+across Claude Code, Claude Desktop, Codex, Cursor, VS Code/Copilot, Windsurf, Gemini CLI, OpenCode,
+Cline, Roo, and shared `.agents/skills`. Python 3 standard library only. Offline. macOS first, Linux
+paths included.
+
+## Try it in 10 seconds (no sudo, no installs, touches nothing)
+
+```sh
+python3 agent_integrity.py demo     # isolated 4-stage attack simulation in a temp dir
+python3 agent_integrity.py audit    # instant posture audit of your machine's AI agent configs
+```
+
+`audit` inspects your current agent configs read-only and reports unpinned dynamic MCP packages
+(`npx -y` / `uvx` rug-pull risk), plaintext credentials (field paths only, never the secret value),
+wildcard shell permissions, disabled sandboxes, proxy/base-URL overrides, and poisoned skill signatures
+including invisible Unicode Tag smuggling (`U+E0000`-`U+E007F`). Export `--format sarif` for GitHub
+Code Scanning CI.
 
 ## Why this exists
 
-In August 2026 a developer asked an AI assistant for a transcription app. The assistant gave an
-unverified link to a copycat site. The developer pasted that site's one-line terminal command, and it
-ran instantly. The malware then wrote a poisoned `SKILL.md` into the developer's agent
-configuration, so every later session loaded attacker instructions as if the user had written them.
+Point-in-time static scanners check a file once. Real attacks mutate your workstation after setup.
 
-Two weak points made that work. The install was a fetch piped straight into a shell, and nothing
-noticed that an agent file changed. This project addresses both: a gate that refuses
-fetch-and-run commands (`hooks/block-remote-exec.py`), and a signed baseline of agent files that
-reports any change (`agent_integrity.py`).
+- **August 2026:** A developer pasted a terminal command from a copycat site; the payload dropped a
+  poisoned `SKILL.md` into the agent config so every later session loaded attacker instructions.
+- **October 2026:** A compromised extension build (`anthropic.claude-code` 2.1.312/313) shipped
+  through the Cursor marketplace for 11 hours, appended an attacker SSH key to `~/.ssh/authorized_keys`,
+  opened a reverse SSH tunnel, and installed 60-second local persistence.
+
+Static scanning alone misses silent post-install drift. `agent-integrity` pairs a root-owned signed
+baseline, semantic config and extension diffing, a hash-chained 365-day audit trail, a run-time gate
+for scheduled jobs (`loops`), and a PreToolUse remote-exec hook (`hooks/block-remote-exec.py`).
 
 ## What it does
 
-- Takes a baseline (SHA-256 per file, plus the `mcpServers` section of `~/.claude.json`) of every
-  watched surface. The surfaces are one data table (`SURFACES` in `agent_integrity.py`), so adding an
-  agent is one entry.
-- `check` compares today's files with the signed baseline and groups drift by source (agent,
-  plugin, marketplace) so a human can review it. The human report is capped at 20 lines.
-- Scans changed and new files for behaviours a poisoned agent file needs: fetch-and-execute,
-  decode-and-execute, credential reads, exfiltration hosts, instructions to hide actions from the
-  user, persistence, and invisible unicode.
-- `baseline` refuses to bless a new or changed file that has an unreviewed high-severity hit.
-- Exports `--format text|json|sarif` (SARIF 2.1.0, one rule per signature).
+- **Zero-setup posture audit (`audit`):** Inventories installed agents, MCP servers, and IDE extensions;
+  flags unpinned `npx`/`uvx`/`bunx` MCP servers, plaintext tokens, dangerous permissions, and suspicious
+  signatures in text, JSON, or SARIF 2.1.0.
+- **Cryptographic integrity (`baseline`, `sign`, `check`):** Records SHA-256 hashes plus parsed config
+  structures (`settings*.json`, `mcp.json`, `claude_desktop_config.json`, `config.toml`,
+  `extensions.json`) into a manifest signed with your own SSH key (`ssh-keygen -Y sign`).
+- **Real attack surfaces:** Covers Claude Code, Claude Desktop, Codex, Cursor (including
+  `extensions.json`), VS Code/Copilot (including `extensions.json` and `.vscode/mcp.json`), Windsurf,
+  Gemini CLI, OpenCode, Cline, Roo, shared `.agents/skills`, `~/.ssh/authorized_keys`, and any custom
+  `watch_paths`.
+- **Signature and Unicode smuggling detection:** Flags fetch-and-run, decode-and-run, credential reads,
+  exfiltration hosts and reverse SSH tunnels, self-concealment instructions, persistence (`launchctl`,
+  `authorized_keys`, shell rc, systemd, git hooks), and invisible/bidi/Unicode Tag smuggling characters.
+- **Enterprise compliance evidence (`evidence`):** Exports a single privacy-safe JSON attestation
+  (`agent-integrity/evidence/v1`, zero secrets or file contents) for SOC 2, ISO 27001, and MDM fleet
+  collection (Jamf, Kandji, FleetDM, SIEM).
 
 ## Autopilot (0.2.0): the tool reviews drift; you sign only risk-raising changes
 
