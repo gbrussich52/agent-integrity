@@ -45,6 +45,7 @@ import ast
 import fnmatch
 import gzip
 import hashlib
+import hmac
 import html
 import ipaddress
 import json
@@ -692,12 +693,7 @@ def ssh_keygen_bin() -> str:
     return "ssh-keygen"
 
 
-def verify_signature(store: Store, manifest_bytes: bytes, sig_path: Path | None = None) -> tuple[bool, str]:
-    sig_path = sig_path or store.sig
-    if not store.allowed.is_file():
-        return False, f"no allowed_signers in store ({store.allowed}); run the root install"
-    if not sig_path.is_file():
-        return False, f"no signature file ({sig_path.name})"
+def _verify_ssh_sig_file(store: Store, manifest_bytes: bytes, sig_path: Path) -> tuple[bool, str]:
     try:
         r = subprocess.run(
             [ssh_keygen_bin(), "-Y", "verify", "-f", str(store.allowed), "-I", PRINCIPAL,
@@ -708,6 +704,67 @@ def verify_signature(store: Store, manifest_bytes: bytes, sig_path: Path | None 
     if r.returncode != 0:
         return False, "signature does not verify against allowed_signers"
     return True, "ok"
+
+
+def _verify_ssh_sig_text(store: Store, manifest_bytes: bytes, sig_text: str) -> tuple[bool, str]:
+    with tempfile.NamedTemporaryFile("w", suffix=".sig", delete=False, encoding="utf-8") as tf:
+        tf.write(sig_text)
+        tmp_path = Path(tf.name)
+    try:
+        return _verify_ssh_sig_file(store, manifest_bytes, tmp_path)
+    finally:
+        try:
+            tmp_path.unlink()
+        except OSError:
+            pass
+
+
+# Crypto-agile verifier registry for versioned JSON signature envelopes.
+# Future PQC algorithms (e.g. ml-dsa-65, slh-dsa-128s) register here without
+# changing manifest loading or rollback checks; unknown algs fail closed.
+SIGNATURE_VERIFIERS = {
+    "ssh-ed25519": _verify_ssh_sig_text,
+    "ssh-sig": _verify_ssh_sig_text,
+}
+
+
+def verify_signature(store: Store, manifest_bytes: bytes, sig_path: Path | None = None) -> tuple[bool, str]:
+    sig_path = sig_path or store.sig
+    if not store.allowed.is_file():
+        return False, f"no allowed_signers in store ({store.allowed}); run the root install"
+    if not sig_path.is_file():
+        return False, f"no signature file ({sig_path.name})"
+    try:
+        raw_sig = sig_path.read_bytes()
+    except OSError as e:
+        return False, f"cannot read signature file: {e}"
+
+    stripped = raw_sig.lstrip()
+    if stripped.startswith(b"{"):
+        try:
+            env = json.loads(stripped.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return False, "signature envelope is malformed JSON"
+        if not isinstance(env, dict) or env.get("version") != 1:
+            return False, "unsupported signature envelope version"
+        sigs = env.get("signatures")
+        if not isinstance(sigs, list) or not sigs:
+            return False, "signature envelope has no signatures"
+        for idx, entry in enumerate(sigs):
+            if not isinstance(entry, dict):
+                return False, f"signature entry {idx} is malformed"
+            alg = entry.get("alg")
+            sig_val = entry.get("sig")
+            if not isinstance(alg, str) or alg not in SIGNATURE_VERIFIERS:
+                return False, f"unsupported signature algorithm: {alg!r}"
+            if not isinstance(sig_val, str) or not sig_val.strip():
+                return False, f"signature entry {idx} ({alg}) is empty"
+            ok, why = SIGNATURE_VERIFIERS[alg](store, manifest_bytes, sig_val)
+            if not ok:
+                return False, f"{alg}: {why}"
+        return True, "ok"
+
+    return _verify_ssh_sig_file(store, manifest_bytes, sig_path)
 
 
 class Untrusted(Exception):
@@ -3207,6 +3264,19 @@ def plan_alerts(res: Result, state: dict, now: float) -> tuple[list[dict], dict]
                  "states": st_now, "review": {"day": rv_day, "ids": sorted(rv_ids)}}
 
 
+def _is_safe_webhook_url(url: str) -> bool:
+    """Allow https:// webhooks anywhere; allow plaintext http:// only on loopback."""
+    try:
+        p = urlparse(url)
+    except ValueError:
+        return False
+    if p.scheme == "https" and bool(p.netloc):
+        return True
+    if p.scheme == "http" and (p.hostname or "").lower() in ("localhost", "127.0.0.1", "::1"):
+        return True
+    return False
+
+
 def default_notifier(cfg: dict):
     def notify(alert: dict) -> None:
         title, body = alert["title"], alert["body"]
@@ -3221,10 +3291,15 @@ def default_notifier(cfg: dict):
         except (OSError, subprocess.SubprocessError):
             pass
         url = cfg.get("webhook_url")
-        if url:
+        if url and _is_safe_webhook_url(str(url)):
             try:
-                req = urllib.request.Request(str(url), data=json.dumps(alert).encode(),
-                                             headers={"Content-Type": "application/json"})
+                payload = json.dumps(alert).encode("utf-8")
+                headers = {"Content-Type": "application/json"}
+                secret = cfg.get("webhook_secret")
+                if isinstance(secret, str) and secret:
+                    mac = hmac.new(secret.encode("utf-8"), payload, hashlib.sha256).hexdigest()
+                    headers["X-Agent-Integrity-Signature"] = f"sha256={mac}"
+                req = urllib.request.Request(str(url), data=payload, headers=headers)
                 urllib.request.urlopen(req, timeout=10).read()
             except Exception:
                 pass
