@@ -154,6 +154,37 @@ class TamperTests(Env):
         r = self.run_tool("check", "--now", str(t0 + 60))
         self.assertEqual(r.returncode, 4, r.stdout)
 
+    def test_5_versioned_signature_envelope_and_webhook_url_guard(self):
+        self.trusted_baseline()
+        raw_sig = (self.store / "manifest.json.sig").read_text(encoding="utf-8")
+        # Wrap existing SSH signature in versioned JSON envelope -> verifies cleanly.
+        env = {"version": 1, "signatures": [{"alg": "ssh-ed25519", "kid": "primary", "sig": raw_sig}]}
+        (self.store / "manifest.json.sig").write_text(json.dumps(env), encoding="utf-8")
+        r = self.run_tool("check")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+        # Adding an unsupported algorithm fails closed (never silently skipped).
+        bad_env = {
+            "version": 1,
+            "signatures": [
+                {"alg": "ssh-ed25519", "kid": "primary", "sig": raw_sig},
+                {"alg": "ml-dsa-65", "kid": "pq-1", "sig": "placeholder"},
+            ],
+        }
+        (self.store / "manifest.json.sig").write_text(json.dumps(bad_env), encoding="utf-8")
+        r = self.run_tool("check")
+        self.assertEqual(r.returncode, 3, "unknown algorithm must fail closed: " + r.stdout)
+        self.assertIn("UNTRUSTED", r.stdout)
+
+        # Verify webhook URL guard allows https and loopback http, rejects external plaintext http.
+        sys.path.insert(0, str(SCRIPT.parent))
+        import agent_integrity as ai
+        self.assertTrue(ai._is_safe_webhook_url("https://hooks.example.com/alert"))
+        self.assertTrue(ai._is_safe_webhook_url("http://127.0.0.1:8080/alert"))
+        self.assertTrue(ai._is_safe_webhook_url("http://localhost:8080/alert"))
+        self.assertFalse(ai._is_safe_webhook_url("http://hooks.example.com/alert"))
+        self.assertFalse(ai._is_safe_webhook_url("file:///etc/passwd"))
+
 
 if __name__ == "__main__":
     unittest.main()
